@@ -606,7 +606,11 @@ function spDraw(now){
 
   /* energy per state */
   let target = .16;
-  if (SP.state === 'listening') target = .34 + .1 * Math.sin(t * 6);
+  if (SP.state === 'listening'){
+    const lv = spaceMicLevel();
+    spMic.level += (lv - spMic.level) * Math.min(1, dt / 90);
+    target = .3 + Math.min(.55, spMic.level * 3.6) + .04 * Math.sin(t * 6);
+  }
   else if (SP.state === 'thinking') target = .62;
   else if (SP.state === 'speaking') target = .5 + .12 * Math.abs(Math.sin(t * 9));
   const faceLive = SP.face && now - SP.faceAt < 700;
@@ -777,18 +781,86 @@ function spaceSpeak(text){
 }
 function resumeListenAfterSpeak(){
   if (!SP.open || !SP.listening || SP.busy || SP.rec) return;
-  setTimeout(() => { if (SP.open && SP.listening && !SP.busy && !SP.rec && SP.state !== 'speaking') spaceStartRec(); }, 300);
+  setTimeout(async () => {
+    if (!SP.open || !SP.listening || SP.busy || SP.rec || SP.state === 'speaking') return;
+    if (!(await spaceEnsureMic())) return;
+    if (SP.open && SP.listening && !SP.busy && !SP.rec && SP.state !== 'speaking') spaceStartRec();
+  }, 300);
 }
 
 /* ----- voice input ----- */
+const SP_MIC_ERR = {
+  'not-allowed':'Microphone was blocked. Allow the microphone in the address bar, then tap the mic again.',
+  'service-not-allowed':'This browser will not do speech recognition. Please type below.',
+  'audio-capture':'I cannot find a microphone. Check that one is connected and not used by another app.',
+  'network':'The speech service cannot be reached. Check your internet, turn off any VPN, or try Chrome or Edge.',
+  'language-not-supported':'This language is not supported for speech. Please type below.'
+};
+let spMic = {stream:null, ctx:null, analyser:null, data:null, level:0};
+function spMicFail(msg){
+  SP.listening = false; SP.recErr = '';
+  const b = $('#spaceMic'); if (b){ b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }
+  spMic.level = 0;
+  saySpaceStatus(msg, 6000);
+  if (!SP.busy) setSpaceState('idle');
+}
+async function spaceEnsureMic(){
+  if (spMic.stream && spMic.stream.active) return true;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    spMicFail('This page cannot use the microphone here. Open the site with https:// in Chrome or Edge.');
+    return false;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+    spMic.stream = stream;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC){
+      try {
+        spMic.ctx = new AC();
+        const src = spMic.ctx.createMediaStreamSource(stream);
+        spMic.analyser = spMic.ctx.createAnalyser();
+        spMic.analyser.fftSize = 512; spMic.analyser.smoothingTimeConstant = .6;
+        spMic.data = new Uint8Array(spMic.analyser.fftSize);
+        src.connect(spMic.analyser);
+      } catch {}
+    }
+    return true;
+  } catch (err){
+    const n = (err && err.name) || '';
+    spMicFail(n === 'NotAllowedError' || n === 'SecurityError'
+      ? 'Microphone permission was refused. Allow the microphone in the address bar, then tap the mic again.'
+      : n === 'NotFoundError' || n === 'OverconstrainedError'
+      ? 'I cannot find a microphone. Connect one, then tap the mic again.'
+      : n === 'NotReadableError' || n === 'AbortError'
+      ? 'The microphone is busy in another app. Close that app, then tap the mic again.'
+      : 'The microphone could not start. Tap the mic again, or type below.');
+    return false;
+  }
+}
+function spaceMicLevel(){
+  if (!spMic.analyser || !spMic.data) return 0;
+  try {
+    spMic.analyser.getByteTimeDomainData(spMic.data);
+    let sum = 0;
+    for (let i = 0; i < spMic.data.length; i++){ const v = (spMic.data[i] - 128) / 128; sum += v * v; }
+    return Math.sqrt(sum / spMic.data.length);
+  } catch { return 0; }
+}
+function spaceStopMicStream(){
+  if (spMic.ctx){ try { spMic.ctx.close(); } catch {} }
+  if (spMic.stream){ try { spMic.stream.getTracks().forEach(t => t.stop()); } catch {} }
+  spMic = {stream:null, ctx:null, analyser:null, data:null, level:0};
+}
 function spaceStartRec(){
-  if (!SR){ saySpaceStatus('This browser has no speech recognition. Use Chrome or Edge, or type below.', 4500); return; }
+  if (!SR){ saySpaceStatus('This browser has no speech recognition. Use Chrome or Edge, or type below.', 5000); return; }
   if (SP.rec || !SP.open || SP.busy || !SP.listening) return;
   const r = new SR();
   r.lang = (navigator.language || 'en-US').startsWith('en') ? navigator.language : 'en-US';
-  r.interimResults = true; r.continuous = true;
+  r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+  r.onstart = () => { if (r === SP.rec && !SP.busy && SP.state !== 'speaking'){ setSpaceState('listening'); } };
   r.onresult = e => {
     if (r !== SP.rec) return;
+    SP.recErr = '';
     let interim = '', final = '';
     for (let i = e.resultIndex; i < e.results.length; i++){
       const txt = e.results[i][0].transcript;
@@ -802,41 +874,51 @@ function spaceStartRec(){
       spaceAsk(said);
     }
   };
-  r.onerror = e => { SP.recErr = e.error || ''; };
+  r.onerror = e => { if (r === SP.rec) SP.recErr = (e && e.error) || 'unknown'; };
   r.onend = () => {
     if (r !== SP.rec) return;
     SP.rec = null;
     if (!SP.open || !SP.listening || SP.busy || SP.state === 'speaking') return;
-    if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(SP.recErr)){
-      SP.listening = false;
-      const b = $('#spaceMic'); b.classList.remove('on'); b.setAttribute('aria-pressed', 'false');
-      const msg = { 'not-allowed':'Microphone was blocked. Allow it in the address bar, then tap the mic again.', 'service-not-allowed':'This browser will not do speech recognition. Please type instead.', 'audio-capture':'I cannot find a microphone.' }[SP.recErr] || 'Microphone error.';
-      saySpaceStatus(msg, 5000);
-      setSpaceState('idle');
+    const err = SP.recErr; SP.recErr = '';
+    if (SP_MIC_ERR[err]){
+      spaceStopMicStream();
+      spMicFail(SP_MIC_ERR[err]);
       return;
     }
-    SP.recErr = '';
-    setTimeout(() => { if (SP.open && SP.listening && !SP.busy && !SP.rec && SP.state !== 'speaking') spaceStartRec(); }, 350);
+    const wait = err === 'no-speech' ? 700 : 400;
+    setTimeout(() => { if (SP.open && SP.listening && !SP.busy && !SP.rec && SP.state !== 'speaking') spaceStartRec(); }, wait);
   };
-  try { r.start(); SP.rec = r; } catch { SP.rec = null; }
+  try { r.start(); SP.rec = r; }
+  catch (e){
+    SP.rec = null;
+    saySpaceStatus('Speech recognition could not start (' + ((e && e.name) || 'error') + '). Tap the mic again, or type below.', 6000);
+  }
 }
 function spaceStopRec(keepListening){
-  const r = SP.rec; SP.rec = null;
-  if (r){ r.onend = null; r.onresult = null; try { r.abort(); } catch {} }
+  const r = SP.rec; SP.rec = null; SP.recErr = '';
+  if (r){ r.onend = null; r.onresult = null; r.onerror = null; r.onstart = null; try { r.abort(); } catch {} }
   if (!keepListening) SP.listening = false;
 }
-function spaceToggleMic(on = !SP.listening){
-  if (on && !SR){ saySpaceStatus('This browser has no speech recognition. Use Chrome or Edge, or type below.', 4500); return; }
-  SP.listening = on; SP.recErr = '';
-  const b = $('#spaceMic'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
-  if (on){
-    stopSpeaking();
-    if (!SP.busy) setSpaceState('listening');
-    spaceStartRec();
-  } else {
-    spaceStopRec(false);
+async function spaceToggleMic(on = !SP.listening){
+  if (on && !SR){ saySpaceStatus('This browser has no speech recognition. Use Chrome or Edge, or type below.', 5000); return; }
+  if (!on){
+    SP.listening = false; SP.recErr = '';
+    const b = $('#spaceMic'); b.classList.remove('on'); b.setAttribute('aria-pressed', 'false');
+    spaceStopRec(false); spaceStopMicStream();
     if (!SP.busy && SP.state !== 'speaking') setSpaceState('idle');
+    return;
   }
+  if (SP.listening) return;
+  SP.listening = true; SP.recErr = '';
+  const b = $('#spaceMic'); b.classList.add('on'); b.setAttribute('aria-pressed', 'true');
+  stopSpeaking();
+  if (!SP.busy) setSpaceState('listening');
+  saySpaceStatus('Allow the microphone if your browser asks…', 3500);
+  const ok = await spaceEnsureMic();
+  if (!SP.open){ spaceStopMicStream(); return; }
+  if (!ok) return;
+  if (!SP.listening){ spaceStopMicStream(); return; }
+  spaceStartRec();
 }
 
 /* ----- questions ----- */
@@ -1020,7 +1102,7 @@ function closeSpace(){
   SP.open = false;
   clearTimeout(spStatusTimer);
   cancelAnimationFrame(SP.raf); SP.raf = 0;
-  spaceStopRec(false); stopSpeaking(); spaceStopCam();
+  spaceStopRec(false); stopSpeaking(); spaceStopCam(); spaceStopMicStream();
   if (SP.ctl){ try { SP.ctl.abort(); } catch {} SP.ctl = null; }
   const b = $('#spaceMic'); b.classList.remove('on'); b.setAttribute('aria-pressed', 'false');
   spEl.hidden = true;
