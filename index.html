@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KUN4L AI</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-top">
+      <div class="logo"><i>K</i><span>KUN4L</span></div>
+      <button class="icon menu" id="closeSide" aria-label="Close menu">✕</button>
+    </div>
+    <button class="newchat" id="newChat">＋ New chat</button>
+    <div class="searchbox"><input id="chatSearch" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></div>
+    <div class="side-label">Chats</div>
+    <div class="chatlist" id="chatList"></div>
+    <div class="side-foot">
+      <button class="ghost" id="settingsBtn2">⚙ <span>API &amp; settings</span></button>
+      <a class="ghost" href="about.html">ⓘ <span>About KUN4L AI</span></a>
+    </div>
+  </aside>
+  <div class="overlay" id="overlay"></div>
+
+  <main class="main">
+    <header class="topbar">
+      <button class="icon menu" id="openSide" aria-label="Open menu">☰</button>
+      <div class="top-brand">KUN4L<span>AI</span></div>
+      <button class="status-chip" id="statusChip" title="API settings"><i class="dot"></i><span id="statusText">…</span></button>
+      <button class="space-open" id="spaceBtn" title="Open SPACE assistant"><span>✦</span><b>SPACE</b></button>
+      <div class="spacer"></div>
+      <button class="icon" id="newChatTop" title="New chat" aria-label="New chat">＋</button>
+      <button class="icon" id="settingsBtn" title="API and settings" aria-label="API and settings">⚙</button>
+    </header>
+
+    <div class="chat empty" id="chat"></div>
+    <button class="scrolldown" id="scrollDown" aria-label="Scroll to latest message" title="Scroll to latest">↓</button>
+
+    <div class="composer-wrap">
+      <div class="api-banner" id="apiBanner" hidden>
+        <span>You are on the slow free API. Add your own API key for faster, stronger answers.</span>
+        <button type="button" id="bannerKey">Add API key</button>
+        <button type="button" class="banner-x" id="bannerClose" aria-label="Dismiss">✕</button>
+      </div>
+      <form class="composer" id="composer">
+        <textarea id="input" rows="1" placeholder="Message KUN4L AI…" aria-label="Message KUN4L AI"></textarea>
+        <button type="submit" class="send" id="sendBtn" title="Send" aria-label="Send">➤</button>
+      </form>
+      <div class="hint">KUN4L AI can make mistakes. Check important info.</div>
+    </div>
+  </main>
+</div>
+
+<div class="space" id="space" hidden data-state="idle" role="dialog" aria-label="SPACE voice assistant">
+  <canvas id="spaceCanvas" aria-hidden="true"></canvas>
+  <div class="space-top">
+    <div class="space-brand"><b>SPACE</b><small>NEURAL VOICE LINK</small></div>
+    <button type="button" class="sp-btn" id="spaceCam">◉ Camera</button>
+    <button type="button" class="sp-btn on" id="spaceSound">🔊 Voice</button>
+    <button type="button" class="sp-btn" id="spaceClose">✕ Close</button>
+  </div>
+  <video class="space-video" id="spaceVideo" playsinline muted aria-label="Camera preview"></video>
+  <div class="space-ui">
+    <div class="space-status" id="spaceStatus">Tap the mic and ask anything. Or type below.</div>
+    <div class="space-text" id="spaceText"></div>
+    <form class="space-form" id="spaceForm">
+      <button type="button" class="space-mic" id="spaceMic" aria-pressed="false" title="Talk to SPACE" aria-label="Talk to SPACE">🎙</button>
+      <input class="space-input" id="spaceInput" placeholder="Or type your question…" autocomplete="off" aria-label="Ask SPACE">
+      <button type="submit" class="space-send">Send</button>
+    </form>
+  </div>
+</div>
+
+<dialog id="settings">
+  <form id="settingsForm" method="dialog">
+    <div class="dlg-head">
+      <div>
+        <h2>API &amp; settings</h2>
+        <p>Choose an AI provider, or use the free one without a key.</p>
+      </div>
+      <button type="button" class="icon" id="closeCfgTop" aria-label="Close">✕</button>
+    </div>
+    <div class="presets" id="presets"></div>
+    <label class="field">API URL (OpenAI-compatible)
+      <input id="cfgBase" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1">
+    </label>
+    <label class="field">API key
+      <span class="row">
+        <input id="cfgKey" type="password" spellcheck="false" autocomplete="off" placeholder="sk-…">
+        <button type="button" class="reveal" id="revealKey">Show</button>
+      </span>
+    </label>
+    <label class="field">Model
+      <input id="cfgModel" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini">
+    </label>
+    <div class="field">
+      <div class="field-head"><span>System prompt (how the AI should behave)</span><button type="button" class="reset-btn" id="resetSystem">Reset to default</button></div>
+      <textarea id="cfgSystem" rows="4"></textarea>
+    </div>
+    <div class="test-row">
+      <button type="button" class="test-btn" id="testBtn">Test connection</button>
+      <span class="test-out" id="testOut"></span>
+    </div>
+    <p class="note">The key is saved only in this browser. Anyone who uses this device can read it. Never use an expensive key on a shared computer. The free provider needs no key, but it is slow and limited per day.</p>
+    <div class="dialog-actions">
+      <button type="button" id="cancelCfg">Cancel</button>
+      <button type="submit" class="primary" id="saveCfg">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="script.js" defer></script>
+</body>
+</html>
